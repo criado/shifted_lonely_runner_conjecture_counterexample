@@ -1,3 +1,9 @@
+# What is this
+
+This is the companion repository to the article 'Wide Zonotopes and the Lonely Runner Conjecture' by Mónica Blanco, Franciso Santos and Francisco Criado.
+
+The code here is all written by Francisco Criado unless noted to be AI-generated.
+
 # How to compile and run
 
 ```bash
