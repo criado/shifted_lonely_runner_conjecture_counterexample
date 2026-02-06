@@ -14,11 +14,11 @@ g++ -std=c++20 -O2 -march=native -DNDEBUG -Icpp cpp/zono.cpp -o zono
 zono <file> [--allow_boundary|--allow-boundary] <a> <b> [--l=lnum/lden]
 ```
 
-- The velocities are read from <file>. Each line in the input is an integer space separated velocity vector
+- The velocities are read from ``<file>``. Each line in the input is an integer space separated velocity vector
 - ``solutions_found.txt`` is the output file. If it does not exist, the program creates it. Otherwise it will append to the file. The output format is two lines per output: the first one is the space separated integer velocity vector. The second one is the space separated starting positions, as rationals in the format 'num/denum'.
 - allow-boundary is set if the loneliness certificates are open sets. This is, we are in the strong SLRC setting.
 - a,b are for parallelization. This will run the lines in the file that are equal to $a$ modulo $b$. This allows for super simple parallelism. If you don't know, just set $a=0,b=1$.
-- l is the loneliness gap, by default $1/(n+1)$.
+- l is the loneliness gap, by default $1/(n+1)$. In the paper this is denoted by $\gamma$.
 
 # Scripts
 
