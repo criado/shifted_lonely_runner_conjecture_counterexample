@@ -18,12 +18,42 @@ struct Context {
 };
 
 struct Config {
+  // allow_boundary: if true, loneliness certificates are open sets (strong SLRC setting).
+  // This means the point is allowed to lie on the boundary of a certificate, i.e. we
+  // certify gamma(v) <= gamma rather than gamma(v) < gamma.
   bool allow_boundary{false};
   bool has_l_override{false};
   Int l_num{1};
   Int l_den{1};
   std::string velocities_file{"velocities_5_.txt"};
 };
+
+// Parses "--l<num/den" or "--l<=num/den". Sets cfg.allow_boundary and l fields.
+// Returns false on parse error.
+static bool parse_l_flag(const std::string &flag, Config &cfg) {
+  // Determine prefix: "--l<=" or "--l<"
+  bool leq = false;
+  size_t frac_start = 0;
+  if(flag.rfind("--l<=", 0) == 0) {
+    leq = true;
+    frac_start = 5;
+  } else if(flag.rfind("--l<", 0) == 0) {
+    leq = false;
+    frac_start = 4;
+  } else {
+    return false;
+  }
+  std::string frac = flag.substr(frac_start);
+  size_t slash = frac.find('/');
+  if(slash == std::string::npos || slash == 0 || slash + 1 == frac.size()) return false;
+  std::string num_s = frac.substr(0, slash);
+  std::string den_s = frac.substr(slash + 1);
+  cfg.allow_boundary = leq;
+  cfg.has_l_override = true;
+  cfg.l_num = string_to_int(num_s);
+  cfg.l_den = string_to_int(den_s);
+  return true;
+}
 
 static int depth = 0;
 static long long done = 0;
@@ -218,8 +248,8 @@ void run_case(const vInt &v, const Config &cfg) {
 }
 
 int main(int argc, char **argv) {
-  if(argc < 4 || argc > 6) {
-    std::cerr << "Usage: " << argv[0] << " <file> [--allow_boundary|--allow-boundary] <a> <b> [--l=lnum/lden]\n";
+  if(argc < 4 || argc > 5) {
+    std::cerr << "Usage: " << argv[0] << " <file> <a> <b> [--l<lnum/lden|--l<=lnum/lden]\n";
     return 1;
   }
 
@@ -227,13 +257,8 @@ int main(int argc, char **argv) {
   int idx = 1;
   cfg.velocities_file = argv[idx++];
 
-  if(idx < argc && (std::strcmp(argv[idx], "--allow_boundary") == 0 || std::strcmp(argv[idx], "--allow-boundary") == 0)) {
-    cfg.allow_boundary = true;
-    idx++;
-  }
-
   if(idx + 1 >= argc) {
-    std::cerr << "Usage: " << argv[0] << " <file> [--allow_boundary|--allow-boundary] <a> <b> [--l=lnum/lden]\n";
+    std::cerr << "Usage: " << argv[0] << " <file> <a> <b> [--l<lnum/lden|--l<=lnum/lden]\n";
     return 1;
   }
   if(!is_int_string(argv[idx]) || !is_int_string(argv[idx + 1])) {
@@ -249,26 +274,10 @@ int main(int argc, char **argv) {
 
   if(idx < argc) {
     std::string lflag = argv[idx++];
-    const std::string prefix = "--l=";
-    if(lflag.rfind(prefix, 0) != 0) {
-      std::cerr << "Expected l flag as --l=lnum/lden\n";
+    if(!parse_l_flag(lflag, cfg)) {
+      std::cerr << "Expected l flag as --l<lnum/lden or --l<=lnum/lden\n";
       return 1;
     }
-    std::string frac = lflag.substr(prefix.size());
-    size_t slash = frac.find('/');
-    if(slash == std::string::npos) {
-      std::cerr << "Expected l flag as --l=lnum/lden\n";
-      return 1;
-    }
-    std::string num_s = frac.substr(0, slash);
-    std::string den_s = frac.substr(slash + 1);
-    if(num_s.empty() || den_s.empty()) {
-      std::cerr << "Expected l flag as --l=lnum/lden\n";
-      return 1;
-    }
-    cfg.has_l_override = true;
-    cfg.l_num = string_to_int(num_s);
-    cfg.l_den = string_to_int(den_s);
   }
 
   if(idx != argc) {
