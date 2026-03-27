@@ -1,6 +1,6 @@
 # What is this
 
-This is the companion repository to the article 'Wide Zonotopes and the Lonely Runner Conjecture' by Mónica Blanco, Franciso Santos and Francisco Criado.
+This is the companion repository to the article 'Coloopless and cosimple zonotopes, and the Lonely Runner Conjectures' by Mónica Blanco, Franciso Santos and Francisco Criado, preprint arXiv:2603.24784, March 2026.
 
 The code here is all written by Francisco Criado unless noted to be AI-generated.
 
