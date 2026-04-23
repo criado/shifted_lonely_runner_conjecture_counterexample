@@ -6,7 +6,7 @@
 // This gets you a starting polytrope
 vvRat get_bounds(const vInt &v){
   int n= v.size();
-  vvRat ans(n, vRat(n,BIG));
+  vvRat ans(n, vRat(n, Rat::BIG));
 
   // This is the less fancy domain that I can prove
   for(int i=1; i<n; i++) {

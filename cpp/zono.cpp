@@ -11,173 +11,154 @@
 using namespace std;
 
 struct Context {
+  std::string velocities_file;
+  std::string output_file;
   vInt v;
   int n;
-  Rat l;
-  bool allow_boundary;
 };
 
-struct Config {
-  // allow_boundary: if true, loneliness certificates are open sets (strong SLRC setting).
-  // This means the point is allowed to lie on the boundary of a certificate, i.e. we
-  // certify gamma(v) <= gamma rather than gamma(v) < gamma.
-  bool allow_boundary{false};
-  bool has_l_override{false};
-  Int l_num{1};
-  Int l_den{1};
-  std::string velocities_file{"velocities_5_.txt"};
-};
+struct ExteriorPointFound {};
 
-// Parses "--l<num/den" or "--l<=num/den". Sets cfg.allow_boundary and l fields.
-// Returns false on parse error.
-static bool parse_l_flag(const std::string &flag, Config &cfg) {
-  // Determine prefix: "--l<=" or "--l<"
-  bool leq = false;
-  size_t frac_start = 0;
-  if(flag.rfind("--l<=", 0) == 0) {
-    leq = true;
-    frac_start = 5;
-  } else if(flag.rfind("--l<", 0) == 0) {
-    leq = false;
-    frac_start = 4;
-  } else {
-    return false;
-  }
-  std::string frac = flag.substr(frac_start);
-  size_t slash = frac.find('/');
-  if(slash == std::string::npos || slash == 0 || slash + 1 == frac.size()) return false;
-  std::string num_s = frac.substr(0, slash);
-  std::string den_s = frac.substr(slash + 1);
-  cfg.allow_boundary = leq;
-  cfg.has_l_override = true;
-  cfg.l_num = string_to_int(num_s);
-  cfg.l_den = string_to_int(den_s);
-  return true;
-}
-
+#ifdef STATS
 static int depth = 0;
 static long long done = 0;
 static std::map<int, long long> stats;
 static auto start_time = std::chrono::steady_clock::now();
-static bool skip_case = false;
 
-static bool is_int_string(const std::string &s) {
-  if(s.empty()) return false;
-  size_t idx = 0;
-  if(s[idx] == '+' || s[idx] == '-') idx++;
-  if(idx == s.size()) return false;
-  for(; idx < s.size(); idx++) {
-    if(s[idx] < '0' || s[idx] > '9') return false;
+static void print_stats_snapshot(const Context &ctx, const Rat &l) {
+  std::cout << "v:";
+  for(size_t idx = 0; idx < ctx.v.size(); idx++) {
+    std::cout << " " << ctx.v[idx];
   }
-  return true;
+  std::cout << "  l=" << l;
+  double elapsed = std::chrono::duration_cast<std::chrono::duration<double>>(
+      std::chrono::steady_clock::now() - start_time).count();
+  std::cout << "  elapsed=" << std::fixed << std::setprecision(2) << elapsed << "s\n";
+  print_stats(stats);
+  double dps = elapsed > 0 ? static_cast<double>(done) / elapsed : std::numeric_limits<double>::infinity();
+  std::cout << " dps=" << std::fixed << std::setprecision(2) << dps << "\n";
+  std::cout << std::defaultfloat;
 }
+#endif
 
 vRat x_to_pos(const vRat &in, const vInt &v) {
   vRat out(in.size());
+  Rat zero(0), one(1);
   for(size_t i = 0; i < in.size(); i++) {
     out[i] = Rat(1) - in[i] * v[i];
+    if(out[i] == one) out[i] = zero;
   }
   return out;
 }
 
-void rec(const vvRat &poly, const Context &ctx) {
-  if(skip_case) return;
+// The main recursive search
+// ans is the return object which is passed around. It is an optional<KHit>
+// early_return is what allow_boundary used to do but a better name.
+// it means that we use open certificate polytropes
+// without it, it will use first open certificate polytropes and once a boundary point is found, it will switch to closed certificates.
+void rec(const vvRat &poly, const Context &ctx, const Rat &l, SearchResult &ans, bool &early_return) {
+  Rat zero(0);
+
+  #ifdef STATS
   depth += 1;
   done += 1;
   stats[depth] += 1;
 
-  assert(depth<100);
-
-  if (done % 100000 == 0) {
-    std::cout << "v:";
-    for(size_t idx = 0; idx < ctx.v.size(); idx++) {
-      std::cout << (idx ? " " : " ") << ctx.v[idx];
-    }
-    double elapsed = std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - start_time).count();
-    std::cout << "  elapsed=" << std::fixed << std::setprecision(2) << elapsed << "s\n";
-    print_stats(stats);
-    double dps = elapsed > 0 ? static_cast<double>(done) / elapsed : std::numeric_limits<double>::infinity();
-    cout << " dps=" << std::fixed << std::setprecision(2) << dps << "\n";
-    cout << std::defaultfloat;
+  if(done % 1000000 == 0) {
+    print_stats_snapshot(ctx, l);
   }
+  #endif
 
+#ifdef DEBUG_CHECKS
+  // test nonemptiness
   for(int i = 0; i < ctx.n; i++) {
     for(int j = 0; j < ctx.n; j++) {
       if(i == j) continue;
       Rat width = poly[i][j] + poly[j][i];
-      if(ctx.allow_boundary) {
-        if(width < Rat(0)) { depth -= 1; return; }
-      } else {
-        if(width <= Rat(0)) { depth -= 1; return; }
+      if(width < zero || (early_return && width<=zero)) {
+        assert(false);
+        //depth -= 1;
+        return;
       }
     }
   }
 
+  // Test shortest paths forem
   for(int k = 0; k < ctx.n; k++)
     for(int i = 0; i < ctx.n; i++)
       for(int j = 0; j < ctx.n; j++)
         if(poly[i][k] + poly[k][j] < poly[i][j])
           throw runtime_error("Not in shortest paths form");
+  #endif
 
-  vRat center = polytrope_center_clas(poly, ctx.allow_boundary);
-  vInt ks = get_k(center, ctx.v, ctx.l, ctx.allow_boundary);
+  vRat center = polytrope_center_clas(poly);
+  KHit hit = get_k(center, ctx.v, l);
 
-  if(ks.empty()) {
-    std::ofstream fout("solutions_found.txt", std::ios::app);
-    if(!fout) {
-      std::cerr << "Failed to open solutions_found.txt for writing\n";
-    } else {
-      print_vint(ctx.v, fout);
-      vRat pos = x_to_pos(center, ctx.v);
-      print_vrat(pos, fout);
-    }
-    skip_case = true;
+  if(hit.kind == KHitKind::exterior) {
+    ans = hit;
+
+    #ifdef STATS
     depth -= 1;
-    return;
+    #endif
+
+    throw ExteriorPointFound{};
+  }
+  else if(hit.kind == KHitKind::boundary) {
+    ans = hit;
+    early_return=true;
   }
 
-  vvRat poly2(ctx.n, vRat(ctx.n, Rat(0)));
+  const Intervals intervals = get_intervals(ctx.v, hit.k, l);
+  const auto &lendpoint = intervals.lendpoint;
+  const auto &rendpoint = intervals.rendpoint;
+  // x[i]+rendpoint[i]>=x[j]+lendpoint[j] =>
+  // the certificate is x[j]-x[i]<=rendpoint[i]-lendpoint[j]
+
+  vvRat poly3;
   for(int i = 0; i < ctx.n; i++) {
     for(int j = 0; j < ctx.n; j++) {
       if(i == j) continue;
-      poly2[i][j] = Rat(ks[i] + 1) / ctx.v[i] - ctx.l / ctx.v[i] - Rat(ks[j]) / ctx.v[j] - ctx.l / ctx.v[j];
-    }
-  }
 
-
-  /*
-  for(int i = 0; i < ctx.n; i++) {
-    for(int j = 0; j < ctx.n; j++) {
-      if(i == j) continue;
-      const bool inside = ctx.allow_boundary ? (center[j] - center[i] <= poly2[i][j])
-                                             : (center[j] - center[i] <  poly2[i][j]);
-      if(!inside) {
-        std::cerr << "center not interior\n";
-        std::cerr << "velocity: ";
-        print_vint(ctx.v, std::cerr);
-        std::cerr << "center: ";
-        print_vrat(center, std::cerr);
-        std::cerr << "polytrope:\n";
-        print_vvrat(poly2, std::cerr);
-        throw runtime_error("center not interior");
-  } } }
-  */
-
-  for(int i = 0; i < ctx.n; i++) {
-    for(int j = 0; j < ctx.n; j++) {
-      if(i == j) continue;
-      if(ctx.allow_boundary && poly2[i][j] > poly[i][j]) continue;
-      if(!ctx.allow_boundary && poly2[i][j] >= poly[i][j]) continue;
-
-      vvRat poly3 = poly;
-
-      poly3[j][i] = std::min(poly3[j][i], -poly2[i][j]);
-
-      for(int t = 0; t < ctx.n; t++) {
-        if(t != i) poly3[t][i] = std::min(poly3[t][i], poly2[t][j] - poly2[i][j]);
+      if(!early_return && rendpoint[i]-lendpoint[j] >  poly[i][j]) {
+        continue;
       }
+      if(early_return  && rendpoint[i]-lendpoint[j] >= poly[i][j]) {
+        continue;
+      }
+
+      // there is a cleaner way to think of the complement. i is the min rendpoint, j is the max lendpoint, and x_i+rendpoint[i]<=x_j+lendpoint[j]. This obviously partitions the complementary except for a measure zero set.
+
+      // hence the conditions of the ij-th cell are
+      // x_i-x_j <= lendpoint[j]-rendpoint[i]
+      // x_i+rendpoint[i]<=x_t+rendpoint[t]
+      // x_j+lendpoint[j]>=x_t+lendpoint[t]
+      // For all t. We rephrase them:
+      // x_i-x_j <= lendpoint[j]-rendpoint[i]
+      // x_i-x_t <= rendpoint[t]-rendpoint[i]
+      // x_t-x_j <= lendpoint[j]-lendpoint[t]
+
+      bool empty=false;
+      if(early_return) {
+        for(int t=0; t<ctx.n; t++) {
+          if(t!=i && poly[i][t]+rendpoint[t]-rendpoint[i]<=zero) empty=true;
+          if(t!=j && poly[t][j]+lendpoint[j]-lendpoint[t]<=zero) empty=true;
+        }
+      }
+      else {
+        for(int t=0; t<ctx.n; t++) {
+          if(poly[i][t]+rendpoint[t]-rendpoint[i]<zero) empty=true;
+          if(poly[t][j]+lendpoint[j]-lendpoint[t]<zero) empty=true;
+        }
+      }
+      if(empty) continue;
+
+      poly3 = poly;
+
+      poly3[j][i] = std::min(poly3[j][i], lendpoint[j]-rendpoint[i]);
+
       for(int t = 0; t < ctx.n; t++) {
-        if(t != j) poly3[j][t] = std::min(poly3[j][t], poly2[i][t] - poly2[i][j]);
+        if(t != i) poly3[t][i] = std::min(poly3[t][i], rendpoint[t] - rendpoint[i]);
+        if(t != j) poly3[j][t] = std::min(poly3[j][t], lendpoint[j] - lendpoint[t]);
       }
 
       for(int a = 0; a < ctx.n; a++)
@@ -193,112 +174,139 @@ void rec(const vvRat &poly, const Context &ctx) {
         for(int b = 0; b < ctx.n; b++)
           poly3[a][b] = std::min(poly3[a][b], poly3[a][j] + poly3[j][b]);
 
-      rec(poly3, ctx);
+      empty=false;
+      for(int a=0; a<ctx.n; a++)
+        for(int b=a+1; b<ctx.n; b++) {
+          if(early_return){
+            if(poly3[a][b]+poly3[b][a]<=zero)
+              empty=true;
+          }
+          else {
+            if(poly3[a][b]+poly3[b][a]<zero)
+              empty=true;
+          }
+        }
+
+      if(!empty) {
+#ifdef DEBUG_CHECKS
+        for(int a = 0; a < ctx.n; a++)
+          for(int b = 0; b < ctx.n; b++)
+            if(a != b)
+              assert(poly3[a][b] + poly3[b][a] >= zero);
+#endif
+
+        rec(poly3, ctx, l, ans, early_return);
+      }
     }
   }
-  depth -= 1;
+  #ifdef STATS
+    depth -= 1;
+  #endif
 }
 
-vInt parse_int_line(const std::string &line) {
-  std::istringstream iss(line);
-  vInt out;
-  Int val;
-  while(iss >> val) {
-    out.push_back(val);
-  }
-  return out;
-}
+SearchResult rec_wrapper(Context &ctx, const pair<Int, Int> &l, bool early_return) {
+  SearchResult ans = std::nullopt;
 
-void run_case(const vInt &v, const Config &cfg) {
-  const int n = static_cast<int>(v.size());
+  ctx.n = static_cast<int>(ctx.v.size());
+  const int n = ctx.n;
 
-  // Build common denominator: lcm(v) * n * (n+1) * 4 * l_den (if overridden)
+  // the denominator is at worst lcm(v)*n*(n+1)*4*l_den
   Int lcm_all = 1;
-  for(Int val : v) {
-    Int g = gcd_int(lcm_all, val);
-    lcm_all = safe_mul(lcm_all / g, val);
-  }
-  Int l_den_case = cfg.has_l_override ? cfg.l_den : Int(n + 1);
+  for(Int val : ctx.v)
+    lcm_all = safe_mul(lcm_all / gcd_int(lcm_all, val), val);
 
   Int den = safe_mul(lcm_all, Int(n));
   den = safe_mul(den, Int(n + 1));
   den = safe_mul(den, Int(4));
-  den = safe_mul(den, l_den_case);
+  den = safe_mul(den, l.second);
   Rat::set_denominator(den);
 
-  // set BIG to a large positive number in raw numerator units
-  unsigned __int128 umax = ~static_cast<unsigned __int128>(0);
-  Int max_int = static_cast<Int>(umax >> 1);
-  BIG = Rat::from_raw(max_int / 4);
+  vvRat poly = get_bounds(ctx.v);
 
-  Context ctx{
-    v,
-    n,
-    cfg.has_l_override ? Rat(cfg.l_num, cfg.l_den) : Rat(1, n+1),
-    cfg.allow_boundary
-  };
-  vvRat poly=get_bounds(v);
-
+  #ifdef STATS
   depth = 0;
   done = 0;
   stats.clear();
   start_time = std::chrono::steady_clock::now();
-  skip_case = false;
-  rec(poly, ctx);
+  #endif
+
+  try {
+    rec(poly, ctx, Rat(l.first, l.second), ans, early_return);
+  }
+  catch(const ExteriorPointFound &) {
+  }
+
+  #ifdef STATS
+  print_stats_snapshot(ctx, Rat(l.first, l.second));
+  #endif
+
+  return ans;
+}
+
+void run_case(Context &ctx) {
+  const int n=ctx.n;
+  pair<Int,Int> lo(Int(0),Int(1));
+  pair<Int,Int> hi(Int(1),Int(2));
+
+  while(true) {
+    pair<Int,Int> mid(hi.first+lo.first, hi.second+lo.second);
+
+    // // Uncomment this code if you want just vectors with l<=1/(n+1)
+    // // lo >= 1/(n+1) -> too large for me to care
+    // if(lo.first * (n+1) >= lo.second)
+    //   break;
+    // if(mid.first*(n+1) > mid.second) {
+    //   hi=mid;
+    //   continue;
+    // }
+
+    // mid<1/(2n) -> too small
+    if(mid.first*2*n<mid.second) {
+      lo = mid;
+      continue;
+    }
+
+    SearchResult ans = rec_wrapper(ctx, mid, false);
+    if(ans && ans->kind == KHitKind::boundary) {
+      std::ofstream fout(ctx.output_file, std::ios::app);
+      if(!fout) throw std::runtime_error("Failed to open output file: " + ctx.output_file);
+
+      print_vint(ctx.v, fout);
+      print_vrat(x_to_pos(ans->x, ctx.v), fout);
+      fout << mid.first << "/" << mid.second << "\n";
+      return;
+    }
+    else if(!ans) lo=mid;
+    else hi=mid;
+  }
 }
 
 int main(int argc, char **argv) {
-  if(argc < 4 || argc > 5) {
-    std::cerr << "Usage: " << argv[0] << " <file> <a> <b> [--l<lnum/lden|--l<=lnum/lden]\n";
+  Context ctx;
+  if(argc != 3) {
+    std::cerr << "Usage: " << argv[0] << " <input_file> <output_file>\n";
     return 1;
   }
+  ctx.velocities_file = argv[1];
+  ctx.output_file = argv[2];
 
-  Config cfg;
-  int idx = 1;
-  cfg.velocities_file = argv[idx++];
-
-  if(idx + 1 >= argc) {
-    std::cerr << "Usage: " << argv[0] << " <file> <a> <b> [--l<lnum/lden|--l<=lnum/lden]\n";
-    return 1;
-  }
-  if(!is_int_string(argv[idx]) || !is_int_string(argv[idx + 1])) {
-    std::cerr << "Expected integers for <a> <b>.\n";
-    return 1;
-  }
-  int a = std::stoi(argv[idx++]);
-  int b = std::stoi(argv[idx++]);
-  if(b <= 0 || a < 0 || a >= b) {
-    std::cerr << "Require 0 <= a < b and b > 0.\n";
-    return 1;
-  }
-
-  if(idx < argc) {
-    std::string lflag = argv[idx++];
-    if(!parse_l_flag(lflag, cfg)) {
-      std::cerr << "Expected l flag as --l<lnum/lden or --l<=lnum/lden\n";
-      return 1;
-    }
-  }
-
-  if(idx != argc) {
-    std::cerr << "Unexpected extra arguments.\n";
-    return 1;
-  }
-
-  std::ifstream fin(cfg.velocities_file);
+  std::ifstream fin(ctx.velocities_file);
   if(!fin) {
-    std::cerr << "Failed to open " << cfg.velocities_file << "\n";
+    std::cerr << "Failed to open " << ctx.velocities_file << "\n";
     return 1;
   }
 
   std::string line_v;
-  int case_idx = 0;
   while(std::getline(fin, line_v)) {
-    if(case_idx % b == a) {
-      vInt v = parse_int_line(line_v);
-      run_case(v, cfg);
+    std::istringstream iss(line_v);
+    ctx.v.clear();
+    Int val = 0;
+    while(iss >> val) {
+      ctx.v.push_back(val);
     }
-    case_idx++;
+    if(ctx.v.empty()) continue;
+    ctx.n= ctx.v.size();
+    run_case(ctx);
   }
 
   return 0;

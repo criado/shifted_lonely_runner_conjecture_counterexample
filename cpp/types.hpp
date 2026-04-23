@@ -91,6 +91,7 @@ inline Int safe_mul(Int a, Int b) {
 // Fixed-denominator rational.
 struct Rat {
   static Int DEN; // set once per test case
+  static const Rat BIG;
   Int num{0};     // numerator over common denominator
 
   Rat() = default;
@@ -147,10 +148,12 @@ struct Rat {
 };
 
 inline Int Rat::DEN = 1;
+inline const Rat Rat::BIG = []{
+  constexpr unsigned __int128 umax = ~static_cast<unsigned __int128>(0);
+  const Int max_int = static_cast<Int>(umax >> 1);
+  return Rat::from_raw(max_int / 4);
+}();
 
 using vInt = std::vector<Int>;
 using vRat = std::vector<Rat>;
 using vvRat = std::vector<vRat>;
-
-// A large value to stand in for "infinity" (raw numerator units).
-inline Rat BIG = Rat::from_raw(Int(1) << 120);

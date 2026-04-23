@@ -1,12 +1,8 @@
 # A script to display a pretty picture with the intervals of each runner
 # Receives the speeds and the x values, in the same format the cpp outputs
-# This script was 90% machine-generated.
-
-from __future__ import annotations
 
 import math
 from fractions import Fraction
-from typing import Iterable, List, Sequence, Tuple
 
 import matplotlib.pyplot as plt
 
@@ -16,9 +12,9 @@ pos=list(map(Fraction,input().split()))
 x= [(1-pos[i])/v[i] for i in range(n)]
 l= Fraction(input())
 
-def greedy_intervals(offset: Fraction, speed: int, margin: Fraction) -> List[Tuple[float, float]]:
+def greedy_intervals(offset, speed, margin):
   """Intervals from greed.py logic: [(k+l)/v + x, (k+1-l)/v + x] over relevant k."""
-  intervals: List[Tuple[float, float]] = []
+  intervals = []
   # k range chosen to cover all windows intersecting [0,1].
   k_min = math.floor(-speed * offset - 2)
   k_max = math.ceil(speed * (1 - offset) + 2)
@@ -31,13 +27,13 @@ def greedy_intervals(offset: Fraction, speed: int, margin: Fraction) -> List[Tup
     intervals.append((float(max(start, 0)), float(min(end, 1))))
   return intervals
 
-def complement_intervals(intervals: List[Tuple[float, float]], start: float = 0.0, end: float = 1.0) -> List[Tuple[float, float]]:
+def complement_intervals(intervals, start=0.0, end=1.0):
   """Return gaps in [start,end] not covered by intervals."""
   if not intervals:
     return [(start, end)]
 
   intervals = sorted(intervals)
-  merged: List[Tuple[float, float]] = []
+  merged = []
   cur_start, cur_end = intervals[0]
   for a, b in intervals[1:]:
     if a <= cur_end:
@@ -47,7 +43,7 @@ def complement_intervals(intervals: List[Tuple[float, float]], start: float = 0.
       cur_start, cur_end = a, b
   merged.append((cur_start, cur_end))
 
-  gaps: List[Tuple[float, float]] = []
+  gaps = []
   cursor = start
   for a, b in merged:
     if b <= start or a >= end:
@@ -62,7 +58,7 @@ def complement_intervals(intervals: List[Tuple[float, float]], start: float = 0.
   return gaps
 
 
-def plot_solution(x_values: Sequence[Fraction]) -> None:
+def plot_solution(x_values):
   assert len(x_values) == len(v)
 
   k_segments = 4
@@ -85,7 +81,7 @@ def plot_solution(x_values: Sequence[Fraction]) -> None:
     ax.set_xlim(seg_start, seg_end)
     ax.set_ylim(-0.5, len(v) - 0.5)
     ax.invert_yaxis()
-    endpoints: List[float] = [seg_start, seg_end]
+    endpoints = [seg_start, seg_end]
 
     for idx, intervals in all_intervals:
       for start, end in intervals:
@@ -110,8 +106,4 @@ def plot_solution(x_values: Sequence[Fraction]) -> None:
   plt.show()
 
 
-def main() -> None:
-  plot_solution(x)
-
-if __name__ == "__main__":
-  main()
+plot_solution(x)
