@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bits/stdc++.h>
+#include "context.hpp"
 #include "types.hpp"
 
 enum class KHitKind {
@@ -9,91 +10,51 @@ enum class KHitKind {
   boundary,
 };
 
-// kind tells whether x is exterior, interior, or on the boundary of an LR polytrope
-// k is the tuple that characterizes the certificate
-// x is the current coordinates
+template<size_t N>
 struct KHit {
   KHitKind kind{KHitKind::exterior};
-  vInt k;
-  vRat x;
+  vInt<N> k{};
+  vRat<N> x{};
 };
 
-// nullopt means the recursive search found only interior hits.
-using SearchResult = std::optional<KHit>;
+template<size_t N>
+using SearchResult = std::optional<KHit<N>>;
 
-struct Intervals {
-  vRat lendpoint;
-  vRat rendpoint;
-};
+template<size_t N>
+inline KHit<N> get_k(const vRat<N> &x, const Context<N> &ctx, const Rat &l) {
+  const Rat gib = -Rat::big;
 
-inline Intervals get_intervals(const vInt &v, const vInt &k, const Rat &l) {
-  const int n = static_cast<int>(v.size());
-
-#ifdef DEBUG_CHECKS
-  assert(k.size() == v.size());
-  assert(!v.empty());
-  for(int i = 0; i < n; i++) {
-    assert(v[i] != 0);
-  }
-#endif
-
-  Intervals intervals{vRat(n), vRat(n)};
-  for(int i = 0; i < n; i++) {
-    intervals.lendpoint[i] = (Rat(k[i]) + l) / v[i];
-    intervals.rendpoint[i] = (Rat(k[i] + 1) - l) / v[i];
-  }
-
-  return intervals;
-}
-
-// This returns a struct. It represents the polytrope that covers this x 'most interiorly'
-// plus information on whether or not such a polytrope exists
-// and if it is a boundary hit or an interior hit.
-inline KHit get_k(const vRat &x, const vInt &v, const Rat &l) {
-  const int n = static_cast<int>(v.size());
-
-  Rat one(1), zero(0), big= Rat::BIG, gib= -big;
-
-  KHit ans; ans.x = x; // recall that pos_i= 1-x_i*v_i
-  vInt k(n);
-  Rat bests= -(Rat::from_raw(1)), leftside = gib;
-  vRat rightside(n);
+  KHit<N> ans;
+  ans.x = x;
+  vInt<N> k{};
+  Rat bests = -Rat::eps;
+  Rat leftside = gib;
+  vRat<N> rightside{};
   
-  // Initialize the intervals and precomp stuff.
-  // The invariant is that rightside[i] is the first rightside >=t for each i.
-  // and then you go advancing t. we start at t=0. t is implicit.
-  vRat period(n), length(n);
-  for(int i = 0; i < n; i++) {
-    period[i] = Rat(1, v[i]);
-    length[i] = (one-l*Int(2))/v[i];
-
-    rightside[i]= x[i] + period[i] - l/v[i];
-    while(rightside[i]-period[i]>=zero) {
+  for(int i = 0; i < N; i++) {
+    rightside[i] = x[i] + ctx.period[i] - l / ctx.v[i];
+    while(rightside[i] - ctx.period[i] >= Rat::zero) {
       k[i]--;
-      rightside[i]-=period[i];
+      rightside[i] -= ctx.period[i];
     }
 
-    #ifdef DEBUG_CHECKS
-    assert(rightside[i]>=zero && rightside[i]-period[i]<zero);
-    #endif
+#ifdef DEBUG_CHECKS
+    assert(rightside[i] >= Rat::zero && rightside[i] - ctx.period[i] < Rat::zero);
+#endif
 
-    leftside = std::max(leftside, rightside[i]-length[i]);
+    leftside = std::max(leftside, rightside[i] - ctx.length[i]);
   }
 
-  while(leftside<=one) {
+  while(leftside <= Rat::one) {
     int idx_min = 0;
-    Rat rs_min = big;
+    Rat rs_min = Rat::big;
 
-    for(int i=0; i<n; i++) {
-      // speed up heuristic
-      // we know there is no intersection before leftside so we can skip ahead.
-      while(rightside[i]<leftside) {
-        rightside[i]+= period[i];
-        k[i]+=1;
-        // if we successfully enter here, we remove a lot of work.
+    for(int i = 0; i < N; i++) {
+      while(rightside[i] < leftside) {
+        rightside[i] += ctx.period[i];
+        k[i] += 1;
       }
-      leftside= std::max(leftside, rightside[i]-length[i]);
-      // end heuristic
+      leftside = std::max(leftside, rightside[i] - ctx.length[i]);
 
       if(rightside[i] < rs_min) {
         rs_min = rightside[i];
@@ -103,44 +64,42 @@ inline KHit get_k(const vRat &x, const vInt &v, const Rat &l) {
 
     Rat slack = rs_min - leftside;
     if(bests < slack) {
-      #ifdef DEBUG_CHECKS
-      assert(slack>=zero);
-      #endif
-      
+#ifdef DEBUG_CHECKS
+      assert(slack >= Rat::zero);
+#endif
       bests = slack;
       ans.k = k;
     }
 
     k[idx_min] += 1;
-    rightside[idx_min] += period[idx_min];
-    leftside= std::max(leftside, rightside[idx_min]-length[idx_min]);
+    rightside[idx_min] += ctx.period[idx_min];
+    leftside = std::max(leftside, rightside[idx_min] - ctx.length[idx_min]);
   }
 
-
-  if(bests == zero)
+  if(bests == Rat::zero)
     ans.kind = KHitKind::boundary;
-  else if(bests > zero)
+  else if(bests > Rat::zero)
     ans.kind = KHitKind::interior;
 
 #ifdef DEBUG_CHECKS
-  assert(bests>=zero || bests==-Rat::from_raw(1));
-  if(ans.kind!=KHitKind::exterior) {
-    assert(ans.k.size() == v.size());
-    const Intervals intervals = get_intervals(v, ans.k, l);
+  assert(bests >= Rat::zero || bests == -Rat::eps);
+  if(ans.kind != KHitKind::exterior) {
+    const Intervals<N> intervals = ctx.get_intervals(ans.k, l);
 
-    bool inclosure=true, ininterior= true;
-    for(int i = 0; i < n; i++) {
-      for(int j = 0; j < n; j++) {
+    bool inclosure = true;
+    bool ininterior = true;
+    for(int i = 0; i < N; i++) {
+      for(int j = 0; j < N; j++) {
         if(i == j) continue;
-        if(x[j] - x[i] >= intervals.rendpoint[i] - intervals.lendpoint[j])
-          ininterior=false;
-        if(x[j] - x[i] > intervals.rendpoint[i] - intervals.lendpoint[j])
-          inclosure=false;
+        if(x[j] - x[i] >= intervals.right[i] - intervals.left[j])
+          ininterior = false;
+        if(x[j] - x[i] > intervals.right[i] - intervals.left[j])
+          inclosure = false;
       }
     }
-    if (ans.kind == KHitKind::interior)
+    if(ans.kind == KHitKind::interior)
       assert(ininterior);
-    if (ans.kind == KHitKind::boundary)
+    if(ans.kind == KHitKind::boundary)
       assert(inclosure && !ininterior);
   }
 #endif

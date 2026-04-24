@@ -1,7 +1,8 @@
 # The Shifted Lonely Runner Conjecture is False
 ![Animation of the certificate for (1,2,3,4,5)](output/12345.gif)
 
-This is the companion repository to the article 'Coloopless and cosimple zonotopes, and the Lonely Runner Conjectures' by Mónica Blanco, Francisco Santos and Francisco Criado, preprint arXiv:2603.24784, March 2026.
+This is the companion repository to the article 'Coloopless Zonotopes and Counterexamples to the Shifted Lonely Runner Conjecture' by Mónica Blanco, Francisco Santos and Francisco Criado, preprint arXiv:2603.24784, March 2026.
+
 
 The Shifted Lonely Runner Conjecture (sLRC) states that for any starting positions of $n$ runners moving on a circular track of length $1$ at distinct constant speeds, there is always a time at which no runner lies in the interval $(-1/(n+1),1/(n+1))$. The animation above shows the smallest known counterexample.
 
@@ -16,6 +17,8 @@ g++ -std=c++20 -O2 -march=native -DNDEBUG -Icpp cpp/zono.cpp -o zono
 Two optional compile flags exist:
 - ``-DDEBUG_CHECKS`` does additional assertions for debugging purposes
 - ``-DSTATS`` displays some performance stats, like runtime and recursion depth. Useful for processing large velocity vectors.
+- ``-DFAST_RAT`` disables the checked ``__int128`` overflow guards in rational arithmetic for benchmarking. This is faster but unsafe if the arithmetic bounds are wrong.
+- ``-DINT64_RAT`` switches the integer backend from ``__int128`` to ``int64_t``. This is smaller and may be faster, but it reduces the safe numeric range considerably.
 
 Run the program as:
 
